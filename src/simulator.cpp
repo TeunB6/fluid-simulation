@@ -16,10 +16,6 @@ const Grid& Simulator::data() {
 }
 
 void Simulator::step(float dt) {
-    // reset new buffers to current state
-    m_grid->u_new() = m_grid->u();
-    m_grid->v_new() = m_grid->v();
-
     // perform simulation steps
     add_forces(dt);
     m_grid->swap_velocities(); // forces were written into u_new/v_new
@@ -28,7 +24,6 @@ void Simulator::step(float dt) {
 }
 
 void Simulator::step_velocity(float dt) {
-    // Implement velocity step logic here
     diffuse(&m_grid->u_new(), &m_grid->u(), m_grid->viscosity(), dt, 1);
     diffuse(&m_grid->v_new(), &m_grid->v(), m_grid->viscosity(), dt, 2);
     m_grid->swap_velocities();
@@ -41,7 +36,6 @@ void Simulator::step_velocity(float dt) {
 
 void Simulator::step_density(float dt) {
     source_density(dt);
-    // Implement density step logic here
     diffuse(&m_grid->density_new(), &m_grid->density(), m_grid->diffusion(), dt, 0);
     m_grid->swap_density();
     advect(&m_grid->density_new(), &m_grid->density(), dt, 0);
@@ -87,7 +81,6 @@ void Simulator::diffuse(std::vector<float>* dst, const std::vector<float>* src, 
 
 
 void Simulator::advect(std::vector<float>* dst, const std::vector<float>* src, float dt, size_t type) {
-    // Implement advection logic here
     for (size_t i = 0; i < m_height; i++)
     {
         for (size_t j = 0; j < m_width; j++)
