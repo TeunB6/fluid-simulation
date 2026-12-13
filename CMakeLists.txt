@@ -32,6 +32,14 @@ glad_add_library(glad STATIC API gl:core=3.3)
 add_library(grid_fluid STATIC src/grid.cpp src/simulator.cpp src/scenarios.cpp)
 target_include_directories(grid_fluid PUBLIC include)
 
+option(FLUID_PROFILING "Enable the scope profiler (prints a timing table on exit)" ON)
+if(NOT FLUID_PROFILING)
+    target_compile_definitions(grid_fluid PUBLIC FLUID_NO_PROFILE)
+endif()
+
+find_package(OpenMP REQUIRED)
+target_link_libraries(grid_fluid PUBLIC OpenMP::OpenMP_CXX)
+
 # --- app ------------------------------------------------------------------
 add_executable(main apps/main.cpp src/renderer.cpp)
 target_compile_definitions(main PRIVATE SHADER_DIR="${CMAKE_SOURCE_DIR}/shaders")

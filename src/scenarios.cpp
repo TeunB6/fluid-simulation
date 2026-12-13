@@ -23,6 +23,21 @@ Grid scenarios::dye_circle(std::size_t width, std::size_t height) {
     return grid;
 }
 
+Grid scenarios::buoyant_dye_circle(std::size_t width, std::size_t height) {
+    Grid grid(width, height, 0.0f, 0.0001f, 0.0001f, -10.0f); 
+    const float cx = width / 2.0f;
+    const float cy = height / 2.0f;
+    const float r = std::min(width, height) / 6.0f;
+    for (std::size_t y = 0; y < height; ++y)
+        for (std::size_t x = 0; x < width; ++x) {
+            const float dx = x - cx;
+            const float dy = y - cy;
+            if (dx * dx + dy * dy < r * r)
+                grid.add_density(x, y, 1.0f);
+        }
+    return grid;
+}
+
 Grid scenarios::smoke_plume(std::size_t width, std::size_t height) {
     Grid grid(width, height, 0.0f, 0.0001f, 0.0001f);
     // add source of density at the bottom center
@@ -63,14 +78,22 @@ Grid scenarios::horizontal_stream(std::size_t width, std::size_t height) {
     Grid grid(width, height, 0.0f, 0.0001f, 0.0001f);
     // add a horizontal stream of density in the middle
     for (std::size_t y = height / 3; y < height * 2 / 3; ++y)
-        for (std::size_t x = 0; x < width / 6; ++x) {
-            grid.add_source(x, y, 1.0f);
+        for (std::size_t x = 0; x < width / 50; ++x) {
+            grid.add_source(x, y, 0.2f);
         }
 
     for (std::size_t y = height / 3; y < height * 2 / 3; ++y)
         for (std::size_t x = 0; x < width / 2; ++x) {
             grid.add_force(x, y, 100.0f, 0.0f); // rightward force
         }
+    return grid;
+}
+
+Grid scenarios::liquid_block(std::size_t width, std::size_t height) {
+    Grid grid(width, height, 0.0f, 0.001f, 0.f, 10.0f); // liquid is 11x heavier than air
+    for (std::size_t y = height / 3; y < height * 2/3; ++y)
+        for (std::size_t x = width / 5; x < width * 4 / 5; ++x)
+            grid.add_density(x, y, 1.0f);
     return grid;
 }
     
@@ -81,6 +104,8 @@ Grid scenarios::create(const std::string& name, std::size_t width, std::size_t h
     if (name == "smoke_plume_with_obstacle") return smoke_plume_with_obstacle(width, height);
     if (name == "horizontal_jet") return horizontal_jet(width, height);
     if (name == "horizontal_stream") return horizontal_stream(width, height);
+    if (name == "liquid_block") return liquid_block(width, height);
+    if (name == "buoyant_dye_circle") return buoyant_dye_circle(width, height);
     // default scenario
     return dye_block(width, height);
 }

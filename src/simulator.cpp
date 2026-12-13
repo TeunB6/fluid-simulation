@@ -1,5 +1,7 @@
 #include <grid-fluid/simulator.hpp>
+#include <grid-fluid/profiler.hpp>
 #include <grid-fluid/grid.hpp>
+#include <omp.h>
 #include <algorithm>
 #include <stdexcept>
 
@@ -16,6 +18,7 @@ const Grid& Simulator::data() {
 }
 
 void Simulator::step(float dt) {
+    PROFILE_SCOPE("Simulator::step");
     // perform simulation steps
     add_forces(dt);
     m_grid->swap_velocities(); // forces were written into u_new/v_new
@@ -24,6 +27,7 @@ void Simulator::step(float dt) {
 }
 
 void Simulator::step_velocity(float dt) {
+    PROFILE_SCOPE("Simulator::step_velocity");
     diffuse(&m_grid->u_new(), &m_grid->u(), m_grid->viscosity(), dt, 1);
     diffuse(&m_grid->v_new(), &m_grid->v(), m_grid->viscosity(), dt, 2);
     m_grid->swap_velocities();
@@ -35,6 +39,7 @@ void Simulator::step_velocity(float dt) {
 }
 
 void Simulator::step_density(float dt) {
+    PROFILE_SCOPE("Simulator::step_density");
     source_density(dt);
     diffuse(&m_grid->density_new(), &m_grid->density(), m_grid->diffusion(), dt, 0);
     m_grid->swap_density();
@@ -43,9 +48,11 @@ void Simulator::step_density(float dt) {
 }
 
 void Simulator::source_density(float dt) {
+    PROFILE_SCOPE("Simulator::source_density");
     const auto& density = m_grid->density();
     auto& density_new = m_grid->density_new();
     const auto& source = m_grid->source();
+    #pragma omp parallel for schedule(static)
     for (std::size_t i = 0; i < density.size(); ++i) {
         density_new[i] = density[i] + source[i] * dt;
     }
@@ -53,9 +60,9 @@ void Simulator::source_density(float dt) {
 }
 
 void Simulator::diffuse(std::vector<float>* dst, const std::vector<float>* src, float rate, float dt, size_t type) { // gauss-seidel relaxation method
+    PROFILE_SCOPE("Simulator::diffuse");
     const float a = dt * rate
                    * m_width * m_height;
-
     for (size_t k = 0; k < NUM_ITERATIONS; ++k) {
         for (size_t i = 1; i < m_height - 1; ++i) {
             for (size_t j = 1; j < m_width - 1; ++j) {
@@ -81,6 +88,8 @@ void Simulator::diffuse(std::vector<float>* dst, const std::vector<float>* src, 
 
 
 void Simulator::advect(std::vector<float>* dst, const std::vector<float>* src, float dt, size_t type) {
+    PROFILE_SCOPE("Simulator::advect");
+    #pragma omp parallel for collapse(2) schedule(static)
     for (size_t i = 0; i < m_height; i++)
     {
         for (size_t j = 0; j < m_width; j++)
@@ -115,25 +124,32 @@ void Simulator::advect(std::vector<float>* dst, const std::vector<float>* src, f
     set_bounds(dst, type);
 }
 
+float Simulator::beta(std::size_t x, std::size_t y) const {
+    const float rho = 1.0f + m_grid->densityContrast() * m_grid->density()[m_grid->idx(x, y)];
+    return 1.0f / std::max(rho, 0.1f);
+}
+
 void Simulator::add_forces(float dt) {
-    // external forces from the grid's force fields, plus density-weighted gravity (buoyancy):
-    // gravity on every cell equally is cancelled by the pressure solve, so weight it by density
+    PROFILE_SCOPE("Simulator::add_forces");
+    const float gravity = (m_grid->densityContrast() != 0.0f) ? GRAVITY : 0.0f;
     const auto& fx = m_grid->forceX();
     const auto& fy = m_grid->forceY();
-    const auto& density = m_grid->density();
+    #pragma omp parallel for collapse(2) schedule(static)
     for (std::size_t y = 0; y < m_height; ++y) {
         for (std::size_t x = 0; x < m_width; ++x) {
             std::size_t index = m_grid->idx(x, y);
             if (m_grid->obstacle()[index] == 0) {
                 m_grid->u_new()[index] += dt * fx[index];
-                m_grid->v_new()[index] += dt * (fy[index] - GRAVITY * density[index]);
+                m_grid->v_new()[index] += dt * (fy[index] - gravity);
             }
         }
     }
 }
 
 void Simulator::compute_divergence() {
+    PROFILE_SCOPE("Simulator::compute_divergence");
     auto& u = m_grid->u(); auto& v = m_grid->v(); auto& div = m_grid->div_new();
+    #pragma omp parallel for collapse(2) schedule(static)
     for (std::size_t y = 1; y < m_height - 1; ++y) {
         for (std::size_t x = 1; x < m_width - 1; ++x) {
             std::size_t index = m_grid->idx(x, y);
@@ -151,28 +167,36 @@ void Simulator::compute_divergence() {
 }
 
 void Simulator::solve_pressure() {
+    PROFILE_SCOPE("Simulator::solve_pressure");
     auto& p0 = m_grid->p(); auto& div = m_grid->div();
     auto& p = m_grid->p_new();
+    #pragma omp parallel 
     for (std::size_t k = 0; k < NUM_ITERATIONS; ++k) {
+        #pragma omp for collapse(2) schedule(static)
         for (std::size_t y = 1; y < m_height - 1; ++y) {
             for (std::size_t x = 1; x < m_width - 1; ++x) {
                 std::size_t index = m_grid->idx(x, y);
                 if (m_grid->obstacle()[index] == 0) {
-                    float p_sum = p0[m_grid->idx(x + 1, y)] + p0[m_grid->idx(x - 1, y)]
-                                + p0[m_grid->idx(x, y + 1)] + p0[m_grid->idx(x, y - 1)];
-                    p[index] = (p_sum - div[index]) * 0.25f;
+                    float bR = beta(x + 1, y), bL = beta(x - 1, y), bU = beta(x, y + 1), bD = beta(x, y - 1);
+                    float p_sum = bR * p0[m_grid->idx(x + 1, y)] + bL * p0[m_grid->idx(x - 1, y)]
+                            + bU * p0[m_grid->idx(x, y + 1)] + bD * p0[m_grid->idx(x, y - 1)];
+                    p[index] = (p_sum - div[index]) / (bR + bL + bU + bD);
                 } else {
                     p[index] = 0.0f; // obstacle cells have zero pressure
                 }
             }
         }
-        set_bounds(&p, 0); // p is p_new: fix its borders before it becomes the main buffer
-        m_grid->swap_pressure();
+        #pragma omp single 
+        {
+            set_bounds(&p, 0); // p is p_new: fix its borders before it becomes the main buffer
+            m_grid->swap_pressure();
+        }
     }
 }
 
 // type 0 = scalar, type 1 = horizontal, type 2 = vertical 
 void Simulator::set_bounds(std::vector<float>* field, size_t type) {
+    PROFILE_SCOPE("Simulator::set_bounds");
     if (type > 2) throw std::invalid_argument("Invalid type for set_bounds. Must be 0, 1, or 2.");
     if (m_bc == BoundaryCondition::REFLECTIVE) {
         for (std::size_t x = 1; x < m_width - 1; ++x) {
@@ -205,16 +229,20 @@ void Simulator::set_bounds(std::vector<float>* field, size_t type) {
 }
 
 void Simulator::project() {
+    PROFILE_SCOPE("Simulator::project");
     compute_divergence();
     solve_pressure();
     auto& u = m_grid->u_new(); auto& v = m_grid->v_new(); auto& p = m_grid->p();
     auto& u0 = m_grid->u(); auto& v0 = m_grid->v();
+
+    #pragma omp parallel for collapse(2) schedule(static)
     for (std::size_t y = 1; y < m_height - 1; ++y) {
         for (std::size_t x = 1; x < m_width - 1; ++x) {
             std::size_t index = m_grid->idx(x, y);
             if (m_grid->obstacle()[index] == 0) {    
-                u[index] = u0[m_grid->idx(x,y)] - (p[m_grid->idx(x + 1, y)] - p[m_grid->idx(x - 1, y)]) * 0.5f;
-                v[index] = v0[m_grid->idx(x,y)] - (p[m_grid->idx(x, y + 1)] - p[m_grid->idx(x, y - 1)]) * 0.5f;
+                const float b = beta(x, y);
+                u[index] = u0[index] - b * (p[m_grid->idx(x + 1, y)] - p[m_grid->idx(x - 1, y)]) * 0.5f;
+                v[index] = v0[index] - b * (p[m_grid->idx(x, y + 1)] - p[m_grid->idx(x, y - 1)]) * 0.5f;
             } else {
                 u[index] = 0.0f; // obstacle cells have zero velocity
                 v[index] = 0.0f; // obstacle cells have zero velocity

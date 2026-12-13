@@ -10,6 +10,7 @@
 #include <sstream>
 #include <string>
 #include <grid-fluid/renderer.hpp>
+#include <grid-fluid/profiler.hpp>
 #include <grid-fluid/grid.hpp>
 
 #ifndef SHADER_DIR
@@ -141,12 +142,14 @@ Renderer::Renderer(int width, int height, const char *title): m_width(width), m_
 }
 
 void Renderer::beginFrame() {
+    PROFILE_SCOPE("Renderer::beginFrame");
     glfwPollEvents();
     glViewport(0, 0, m_width, m_height);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 
 void Renderer::endFrame() {
+    PROFILE_SCOPE("Renderer::endFrame");
     glfwSwapBuffers(m_window);
 }
 
@@ -155,6 +158,7 @@ bool Renderer::shouldClose() const {
 }
 
 void Renderer::draw(const Grid& grid) {
+    PROFILE_SCOPE("Renderer::draw");
     const int w = static_cast<int>(grid.width());
     const int h = static_cast<int>(grid.height());
     const bool resized = (w != m_texW || h != m_texH);

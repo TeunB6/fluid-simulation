@@ -15,7 +15,7 @@ public:
     static constexpr float GRAVITY = 9.81f; // gravity constant
     static constexpr int NUM_ITERATIONS = 20; // number of iterations for Gauss-Seidel solver
     static constexpr float TIME_STEP = 0.01f; // default time step for simulation
-
+    
     Simulator(const Grid& initial, BoundaryCondition bc = BoundaryCondition::REFLECTIVE);
     ~Simulator() = default;
 
@@ -41,6 +41,9 @@ private:
     
     // type: 0 = scalar, 1 = horizontal velocity, 2 = vertical velocity (see set_bounds)
     void set_bounds(std::vector<float>* field, size_t type);
+
+    // inverse mass density of a cell: 1 / (1 + contrast * density), floored so light fluid stays finite
+    float beta(std::size_t x, std::size_t y) const;
 
     void add_forces(float dt);
     void compute_divergence();
