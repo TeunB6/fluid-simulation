@@ -89,6 +89,21 @@ Grid scenarios::horizontal_stream(std::size_t width, std::size_t height) {
     return grid;
 }
 
+Grid scenarios::dense_horizontal_stream(std::size_t width, std::size_t height) {
+    Grid grid(width, height, 0.0f, 0.0001f, 0.0001f, 10.0f); // negative density contrast for buoyancy
+    // add a horizontal stream of density in the middle
+    for (std::size_t y = height / 3; y < height * 2 / 3; ++y)
+        for (std::size_t x = 0; x < width / 50; ++x) {
+            grid.add_source(x, y, 0.5f);
+        }
+
+    for (std::size_t y = height / 3; y < height * 2 / 3; ++y)
+        for (std::size_t x = 0; x < width / 2; ++x) {
+            grid.add_force(x, y, 100.0f, 0.0f); // rightward force
+        }
+    return grid;
+}
+
 Grid scenarios::liquid_block(std::size_t width, std::size_t height) {
     Grid grid(width, height, 0.0f, 0.001f, 0.f, 10.0f); // liquid is 11x heavier than air
     for (std::size_t y = height / 3; y < height * 2/3; ++y)
@@ -106,6 +121,7 @@ Grid scenarios::create(const std::string& name, std::size_t width, std::size_t h
     if (name == "horizontal_stream") return horizontal_stream(width, height);
     if (name == "liquid_block") return liquid_block(width, height);
     if (name == "buoyant_dye_circle") return buoyant_dye_circle(width, height);
+    if (name == "dense_horizontal_stream") return dense_horizontal_stream(width, height);
     // default scenario
     return dye_block(width, height);
 }
